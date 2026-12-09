@@ -565,3 +565,52 @@ def test_empty_permission_classes_is_public(tmp_path):
         "TokenProvisionView sets permission_classes = [] (same as AllowAny)",
         "health() sets permission_classes([]) (same as AllowAny)",
     ]
+
+
+# ------------------------------------------- regressions from BotAudit (v0.2.1)
+def test_django_auth_views_are_not_drf_views(tmp_path):
+    """django.contrib.auth LoginView ignores throttle_classes -> must not be reported as DRF007."""
+    make(tmp_path, {
+        "proj/settings.py": NO_THROTTLE_SETTINGS,
+        "app/api.py": "from rest_framework.views import APIView\n",
+        "proj/urls.py": """
+            from django.urls import path
+            from django.contrib.auth import views as auth_views
+            from django.contrib.auth.views import LoginView, PasswordResetConfirmView
+            urlpatterns = [
+                path("login/", LoginView.as_view()),
+                path("a/", auth_views.LoginView.as_view()),
+                path("reset/<token>/", PasswordResetConfirmView.as_view()),
+            ]
+        """,
+    })
+    assert "DRF007" not in ids(tmp_path)
+
+
+def test_drf_auth_views_via_module_alias_are_reported(tmp_path):
+    make(tmp_path, {
+        "proj/settings.py": NO_THROTTLE_SETTINGS,
+        "proj/urls.py": """
+            from django.urls import path
+            from rest_framework_simplejwt import views as jwt_views
+            from dj_rest_auth.views import LoginView
+            urlpatterns = [
+                path("token/", jwt_views.TokenObtainPairView.as_view()),
+                path("login/", LoginView.as_view()),
+            ]
+        """,
+    })
+    res = scan(tmp_path, Options(disable=["DRF006"]))
+    assert sorted(f.message.split(" ")[0] for f in res.findings) == ["LoginView", "TokenObtainPairView"]
+
+
+def test_plain_django_project_gets_no_drf_findings(tmp_path):
+    make(tmp_path, {
+        "proj/settings.py": "import os\nSECRET_KEY = os.environ['K']\nINSTALLED_APPS = []\n",
+        "app/views.py": """
+            from django.views import View
+            class LoginView(View):
+                pass
+        """,
+    })
+    assert ids(tmp_path) == []

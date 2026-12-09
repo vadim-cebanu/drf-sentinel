@@ -8,7 +8,7 @@ from typing import Iterator
 from .astutil import (class_attr, decorator_names, dict_get, dotted, find_decorator_call, inner_class,
                       last, module_assigns, name_list, str_list)
 from .models import Finding
-from .project import Project, SourceFile
+from .project import DRF_PACKAGES, Project, SourceFile
 
 DRF_VIEW_BASES = {
     "APIView", "GenericAPIView", "ViewSet", "GenericViewSet", "ModelViewSet", "ReadOnlyModelViewSet",
@@ -33,12 +33,15 @@ KNOWN_AUTH_VIEWS = {"TokenObtainPairView", "TokenObtainSlidingView", "TokenRefre
                     "ObtainJSONWebToken", "LoginView", "RegisterView", "PasswordResetView",
                     "PasswordResetConfirmView", "KnoxLoginView"}
 KNOWN_AUTH_FUNCS = {"obtain_auth_token", "obtain_jwt_token"}
+# A routed view only counts if it is imported from a DRF package (see project.DRF_PACKAGES).
+# Django's own django.contrib.auth.views.LoginView has the same name but ignores throttle_classes.
 
 
 def run_all(project: Project) -> Iterator[Finding]:
-    yield from check_views(project)
-    yield from check_auth_throttling(project)
-    yield from check_serializers(project)
+    if project.uses_drf:  # DRF rules only make sense in projects that import rest_framework
+        yield from check_views(project)
+        yield from check_auth_throttling(project)
+        yield from check_serializers(project)
     yield from check_settings(project)
     yield from check_csrf_exempt(project)
 
@@ -199,6 +202,7 @@ def check_auth_throttling(project: Project) -> Iterator[Finding]:
             reported.add(name)
             yield Finding("DRF007", sf.rel, node.lineno, f"{name} has no throttle_classes")
     for sf in project.files:
+        imports = import_map(sf.tree)
         for node in ast.walk(sf.tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) \
                     and "api_view" in decorator_names(node) and is_auth_name(node.name) \
@@ -208,14 +212,44 @@ def check_auth_throttling(project: Project) -> Iterator[Finding]:
             elif isinstance(node, ast.Call) and last(dotted(node.func)) == "as_view" \
                     and isinstance(node.func, ast.Attribute):
                 view = last(dotted(node.func.value))
-                if view in KNOWN_AUTH_VIEWS and view not in project.classes and view not in reported:
+                if view in KNOWN_AUTH_VIEWS and view not in project.classes and view not in reported \
+                        and _from_drf_package(dotted(node.func.value), imports):
                     if not any(k.arg == "throttle_classes" for k in node.keywords):
                         yield Finding("DRF007", sf.rel, node.lineno, f"{view} is routed without throttling")
             elif isinstance(node, ast.Call) and last(dotted(node.func)) in {"path", "re_path", "url"}:
                 for arg in node.args[1:2]:
                     fn = last(dotted(arg))
-                    if fn in KNOWN_AUTH_FUNCS:
+                    if fn in KNOWN_AUTH_FUNCS and _from_drf_package(dotted(arg), imports):
                         yield Finding("DRF007", sf.rel, node.lineno, f"{fn} is routed without throttling")
+
+
+def import_map(tree: ast.Module) -> dict[str, str]:
+    """Local name -> fully qualified origin, from the file's import statements."""
+    out: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            for a in node.names:
+                out[a.asname or a.name] = f"{node.module}.{a.name}"
+        elif isinstance(node, ast.Import):
+            for a in node.names:
+                if a.asname:
+                    out[a.asname] = a.name
+                else:
+                    top = a.name.split(".")[0]
+                    out[top] = top
+    return out
+
+
+def _from_drf_package(expr: str | None, imports: dict[str, str]) -> bool:
+    """True only if we can see that `expr` was imported from a DRF auth package."""
+    if not expr:
+        return False
+    first, _, rest = expr.partition(".")
+    origin = imports.get(first)
+    if origin is None:
+        return False
+    full = f"{origin}.{rest}" if rest else origin
+    return full.split(".")[0] in DRF_PACKAGES
 
 
 # ------------------------------------------------------------ serializers

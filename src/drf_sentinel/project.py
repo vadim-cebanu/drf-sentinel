@@ -73,6 +73,7 @@ class Project:
     classes: dict[str, list[tuple[ast.ClassDef, SourceFile]]] = field(default_factory=dict)
     base_names: set[str] = field(default_factory=set)  # project classes used as a base by another class
     settings: SettingsInfo = field(default_factory=SettingsInfo)
+    uses_drf: bool = False
 
     # ------------------------------------------------------------ loading
     @classmethod
@@ -90,6 +91,7 @@ class Project:
                 continue
             proj.files.append(SourceFile(path, rel, tree, text.splitlines()))
         proj._index()
+        proj.uses_drf = any(_imports_drf(f.tree) for f in proj.files)
         proj.settings = _read_settings([f for f in proj.files if f.is_settings])
         return proj
 
@@ -237,6 +239,21 @@ def _rest_framework_is_dynamic(tree: ast.Module) -> bool:
             return True
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
                 and dotted(node.func.value) == "REST_FRAMEWORK":
+            return True
+    return False
+
+
+# DRF itself plus packages that only exist on top of DRF.
+DRF_PACKAGES = ("rest_framework", "rest_framework_simplejwt", "rest_framework_jwt", "dj_rest_auth",
+                "rest_auth", "knox", "djoser")
+
+
+def _imports_drf(tree: ast.Module) -> bool:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module and node.level == 0 \
+                and node.module.split(".")[0] in DRF_PACKAGES:
+            return True
+        if isinstance(node, ast.Import) and any(a.name.split(".")[0] in DRF_PACKAGES for a in node.names):
             return True
     return False
 

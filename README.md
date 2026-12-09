@@ -130,7 +130,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: vadim-cebanu/drf-sentinel@v1.0.0
+      - uses: vadim-cebanu/drf-sentinel@v1.0.1
         with:
           path: "."
           fail-on: "high"
