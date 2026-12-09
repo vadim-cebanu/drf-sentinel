@@ -18,10 +18,17 @@ conduit/apps/articles/views.py:144: [MEDIUM] DRF005 Object endpoint is not scope
     Fix:   Override get_queryset() to filter by request.user ...
 ```
 
+### See it in action
+
+[drf-sentinel-demo](https://github.com/vadim-cebanu/drf-sentinel-demo) runs the GitHub Action on the
+RealWorld Conduit API. Results appear in GitHub Code Scanning:
+
+![drf-sentinel alerts in GitHub Code Scanning](docs/code-scanning.png)
+
 ## Install
 
 ```bash
-pip install git+https://github.com/vadim-cebanu/drf-sentinel.git
+pip install git+https://github.com/vadim-cebanu/drf-sentinel.git@v1.0.2
 ```
 
 Python 3.10+. No runtime dependencies (tomli on Python 3.10 only). drf-sentinel never imports
@@ -137,7 +144,7 @@ jobs:
           upload-sarif: "true"
 ```
 
-Findings appear in the repository's **Security → Code scanning** tab.
+Findings appear in the repository's **Security** tab, under **Code scanning**.
 
 ## Limits
 
