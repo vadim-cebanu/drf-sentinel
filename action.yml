@@ -1,0 +1,41 @@
+name: "drf-sentinel"
+description: "Static security checks for Django REST Framework projects (OWASP API Top 10)"
+branding:
+  icon: "shield"
+  color: "green"
+inputs:
+  path:
+    description: "Folder of the Django project to scan"
+    default: "."
+  fail-on:
+    description: "Fail the job on findings of this severity or higher: low, medium, high, none"
+    default: "high"
+  upload-sarif:
+    description: "Upload results to GitHub code scanning (needs permission security-events: write)"
+    default: "true"
+runs:
+  using: "composite"
+  steps:
+    - uses: actions/setup-python@v6
+      with:
+        python-version: "3.12"
+    - name: Install drf-sentinel
+      shell: bash
+      run: python -m pip install --quiet "$GITHUB_ACTION_PATH"
+    - name: Scan (SARIF)
+      shell: bash
+      env:
+        SCAN_PATH: ${{ inputs.path }}
+      run: drf-sentinel "$SCAN_PATH" --format sarif --output drf-sentinel.sarif --fail-on none
+    - name: Upload SARIF
+      if: ${{ inputs.upload-sarif == 'true' }}
+      uses: github/codeql-action/upload-sarif@v4
+      with:
+        sarif_file: drf-sentinel.sarif
+        category: drf-sentinel
+    - name: Scan (gate)
+      shell: bash
+      env:
+        SCAN_PATH: ${{ inputs.path }}
+        FAIL_ON: ${{ inputs.fail-on }}
+      run: drf-sentinel "$SCAN_PATH" --fail-on "$FAIL_ON"
